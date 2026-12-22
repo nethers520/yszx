@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.system.mapper.AdminUserRoleMapper">
+
+    <!-- 绑定了指定角色的系统用户 ID 列表 -->
+    <select id="selectUserIdsByRoleId" resultType="java.lang.Long">
+        SELECT admin_user_id
+        FROM admin_user_roles
+        WHERE role_id = #{roleId}
+        ORDER BY admin_user_id ASC
+    </select>
+
+</mapper>

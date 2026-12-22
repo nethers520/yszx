@@ -1,0 +1,20 @@
+# 本地开发环境配置（默认激活）
+# 连接参数等敏感配置写在 backend/.env.local（已被 .gitignore 忽略，参考 .env.local.example）；
+# 此处以 properties 格式按需加载该文件，文件不存在时忽略（不影响仅跑单元测试）。
+spring:
+  config:
+    import: optional:file:./.env.local[.properties]
+
+app:
+  jwt:
+    # 仅用于本地开发；生产环境必须由环境变量 JWT_SECRET 覆盖
+    secret: ${JWT_SECRET:yszx-dev-only-jwt-secret-change-me-in-production-2026}
+
+springdoc:
+  api-docs:
+    enabled: true
+
+logging:
+  level:
+    com.yunshu.zhixue: DEBUG
+    org.springframework.security: INFO

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.system.mapper.AdminUserMapper">
+
+    <!-- 系统用户绑定的角色 -->
+    <select id="selectRolesByUserId" resultType="com.yunshu.zhixue.modules.system.vo.AdminRoleVO">
+        SELECT r.id, r.name
+        FROM roles r
+        INNER JOIN admin_user_roles aur ON aur.role_id = r.id
+        WHERE aur.admin_user_id = #{userId}
+        ORDER BY r.id ASC
+    </select>
+
+    <!-- 批量查询多个系统用户绑定的角色 -->
+    <select id="selectRolesByUserIds" resultType="com.yunshu.zhixue.modules.system.vo.UserRoleRefVO">
+        SELECT aur.admin_user_id AS user_id, r.id AS id, r.name AS name
+        FROM admin_user_roles aur
+        INNER JOIN roles r ON r.id = aur.role_id
+        WHERE aur.admin_user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+        ORDER BY aur.admin_user_id ASC, r.id ASC
+    </select>
+
+    <!-- 系统用户权限点编码（多角色权限并集，按权限点排序号升序） -->
+    <select id="selectPermissionCodesByUserId" resultType="java.lang.String">
+        SELECT p.code
+        FROM permissions p
+        WHERE p.id IN (
+            SELECT rp.permission_id
+            FROM role_permissions rp
+            INNER JOIN admin_user_roles aur ON aur.role_id = rp.role_id
+            WHERE aur.admin_user_id = #{userId}
+        )
+        ORDER BY p.sort_order ASC, p.id ASC
+    </select>
+
+</mapper>

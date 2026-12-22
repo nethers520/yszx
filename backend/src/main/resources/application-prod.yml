@@ -1,0 +1,16 @@
+# 生产环境配置（Docker Compose 部署，敏感项全部由环境变量注入）
+app:
+  jwt:
+    # 未提供环境变量时启动失败（fail-fast），避免使用弱默认密钥
+    secret: ${JWT_SECRET}
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+logging:
+  level:
+    root: INFO
+    com.yunshu.zhixue: INFO

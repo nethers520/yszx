@@ -1,0 +1,149 @@
+# ============================================================================
+# 云枢智学 · 单机 Docker Compose 编排
+# 服务：nginx（唯一入口） / backend / mysql / redis / minio
+# 使用前：cp .env.example .env 并按需修改；详细说明见 deploy/README.md
+# ============================================================================
+name: yunshu-zhixue
+
+services:
+  mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    container_name: yszx-mysql
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 deploy/.env 中配置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-yszx}
+      MYSQL_USER: ${DB_USERNAME:-yszx}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?请在 deploy/.env 中配置 DB_PASSWORD}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动（数据卷为空）时自动执行建表脚本（库名 yszx，26 张表 + 权限点初始化数据）
+      - ../scripts/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - yszx-net
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    container_name: yszx-redis
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 deploy/.env 中配置 REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping 2>/dev/null | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - yszx-net
+
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    container_name: yszx-minio
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?请在 deploy/.env 中配置 MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?请在 deploy/.env 中配置 MINIO_SECRET_KEY}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - yszx-net
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: yunshu-zhixue-backend:latest
+    container_name: yszx-backend
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-yszx}
+      DB_USERNAME: ${DB_USERNAME:-yszx}
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?请在 deploy/.env 中配置 JWT_SECRET}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-720}
+      # 初始超级管理员（仅 admin_users 表为空时在启动时创建）
+      INIT_ADMIN_ACCOUNT: ${INIT_ADMIN_ACCOUNT:-}
+      INIT_ADMIN_PASSWORD: ${INIT_ADMIN_PASSWORD:-}
+      INIT_ADMIN_NAME: ${INIT_ADMIN_NAME:-系统管理员}
+      # 存储适配层：MinIO
+      STORAGE_TYPE: minio
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-yszx-uploads}
+      # 大模型（OpenAI 兼容协议，密钥仅保存在服务端）
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_CONNECT_TIMEOUT_MS: ${AI_CONNECT_TIMEOUT_MS:-3000}
+      AI_READ_TIMEOUT_MS: ${AI_READ_TIMEOUT_MS:-30000}
+      AI_MAX_RETRIES: ${AI_MAX_RETRIES:-1}
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - yszx-net
+
+  nginx:
+    build:
+      context: ..
+      dockerfile: deploy/nginx/Dockerfile
+    image: yunshu-zhixue-nginx:latest
+    container_name: yszx-nginx
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      # 用于 /uploads/ 反向代理到 MinIO 存储桶，需与后端 MINIO_BUCKET 一致
+      MINIO_BUCKET: ${MINIO_BUCKET:-yszx-uploads}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - yszx-net
+
+volumes:
+  mysql-data:
+  redis-data:
+  minio-data:
+
+networks:
+  yszx-net:
+    driver: bridge
