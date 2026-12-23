@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.content.mapper.CourseMapper">
+
+    <!-- A25 课程列表分页查询 -->
+    <select id="selectAdminPage" resultType="com.yunshu.zhixue.modules.content.vo.CourseAdminItemVO">
+        SELECT
+            c.id,
+            c.name,
+            c.bv_id,
+            c.cover_image_url,
+            c.up_name,
+            c.duration,
+            c.description,
+            c.sort_order,
+            c.status,
+            c.created_at,
+            c.updated_at
+        FROM courses c
+        <where>
+            <if test="query.keyword != null and query.keyword != ''">
+                AND c.name LIKE CONCAT('%', #{query.keyword}, '%')
+            </if>
+            <if test="query.subjectId != null">
+                AND EXISTS (
+                    SELECT 1 FROM course_subjects cs
+                    WHERE cs.course_id = c.id AND cs.subject_id = #{query.subjectId}
+                )
+            </if>
+            <if test="query.status != null and query.status != ''">
+                AND c.status = #{query.status}
+            </if>
+        </where>
+        ORDER BY c.sort_order ASC, c.id ASC
+    </select>
+
+    <!-- 批量查询课程所属学科 -->
+    <select id="selectSubjectsByCourseIds" resultType="com.yunshu.zhixue.modules.content.vo.CourseSubjectItemVO">
+        SELECT
+            cs.course_id,
+            s.id AS subject_id,
+            s.name AS subject_name
+        FROM course_subjects cs
+        INNER JOIN subjects s ON s.id = cs.subject_id
+        WHERE cs.course_id IN
+        <foreach collection="courseIds" item="courseId" open="(" separator="," close=")">
+            #{courseId}
+        </foreach>
+        ORDER BY s.sort_order ASC, s.id ASC
+    </select>
+
+    <!-- 当前课程最大排序号 -->
+    <select id="selectMaxSortOrder" resultType="java.lang.Integer">
+        SELECT COALESCE(MAX(sort_order), 0) FROM courses
+    </select>
+
+    <!-- 课程删除前引用校验 -->
+    <select id="selectRefCheck" resultType="com.yunshu.zhixue.modules.content.vo.CourseRefCheckVO">
+        SELECT
+            (SELECT COUNT(*) FROM course_completions WHERE course_id = #{courseId})    AS completion_count,
+            (SELECT COUNT(*) FROM recent_learnings WHERE course_id = #{courseId})      AS recent_learning_count,
+            (SELECT COUNT(*) FROM learning_route_courses WHERE course_id = #{courseId}) AS route_reference_count
+    </select>
+
+</mapper>

@@ -30,7 +30,7 @@ SET time_zone = '+00:00';
 CREATE TABLE `subjects` (
   `id`                    BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT COMMENT '主键',
   `name`                  VARCHAR(50)      NOT NULL COMMENT '学科名称（全局唯一）',
-  `description`           VARCHAR(500)     NULL     DEFAULT NULL COMMENT '简介',
+  `icon`                  VARCHAR(32)      NULL     DEFAULT NULL COMMENT '图标（Emoji，选填）',
   `interview_draw_count`  TINYINT UNSIGNED NOT NULL DEFAULT 5 COMMENT 'AI 面试抽题数 N（应用层校验 1~20，默认 5）',
   `sort_order`            INT              NOT NULL DEFAULT 1 COMMENT '排序号（升序）',
   `status`                VARCHAR(8)       NOT NULL DEFAULT 'off' COMMENT '状态：on=上架，off=下架（新建默认下架）',
@@ -46,7 +46,6 @@ CREATE TABLE `stages` (
   `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `subject_id`   BIGINT UNSIGNED NOT NULL COMMENT '所属学科 ID（逻辑关联 subjects.id）',
   `name`         VARCHAR(50)     NOT NULL COMMENT '阶段名称（同一学科内唯一）',
-  `description`  VARCHAR(500)    NULL     DEFAULT NULL COMMENT '简介',
   `sort_order`   INT             NOT NULL DEFAULT 1 COMMENT '学科内排序号（升序）',
   `status`       VARCHAR(8)      NOT NULL DEFAULT 'off' COMMENT '状态：on=上架，off=下架（新建默认下架）',
   `created_at`   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
@@ -61,7 +60,7 @@ CREATE TABLE `learning_routes` (
   `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `subject_id`       BIGINT UNSIGNED NOT NULL COMMENT '所属学科 ID（逻辑关联 subjects.id）',
   `name`             VARCHAR(50)     NOT NULL COMMENT '路线名称',
-  `description`      VARCHAR(500)    NULL     DEFAULT NULL COMMENT '简介',
+  `icon`             VARCHAR(32)     NULL     DEFAULT NULL COMMENT '图标（Emoji，选填）',
   `cover_image_url`  VARCHAR(500)    NULL     DEFAULT NULL COMMENT '封面图地址（选填）',
   `sort_order`       INT             NOT NULL DEFAULT 1 COMMENT '排序号（升序）',
   `status`           VARCHAR(8)      NOT NULL DEFAULT 'off' COMMENT '状态：on=上架，off=下架（新建默认下架）',
@@ -72,35 +71,34 @@ CREATE TABLE `learning_routes` (
   KEY `idx_routes_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学习路线';
 
--- T04 学习路线-阶段关联（路线内阶段有序引用，同一阶段可被多条路线复用）
-CREATE TABLE `learning_route_stages` (
+-- T04 学习路线-课程关联（路线内课程有序引用，同一课程可被多条路线复用）
+CREATE TABLE `learning_route_courses` (
   `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   `route_id`    BIGINT UNSIGNED NOT NULL COMMENT '学习路线 ID（逻辑关联 learning_routes.id）',
-  `stage_id`    BIGINT UNSIGNED NOT NULL COMMENT '阶段 ID（逻辑关联 stages.id）',
-  `sort_order`  INT             NOT NULL DEFAULT 1 COMMENT '阶段在路线内的顺序号（升序）',
+  `course_id`   BIGINT UNSIGNED NOT NULL COMMENT '课程 ID（逻辑关联 courses.id）',
+  `sort_order`  INT             NOT NULL DEFAULT 1 COMMENT '课程在路线内的顺序号（升序）',
   `created_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_lrs_route_stage` (`route_id`, `stage_id`),
-  KEY `idx_lrs_route_sort` (`route_id`, `sort_order`),
-  KEY `idx_lrs_stage` (`stage_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学习路线-阶段关联（有序引用）';
+  UNIQUE KEY `uk_lrc_route_course` (`route_id`, `course_id`),
+  KEY `idx_lrc_route_sort` (`route_id`, `sort_order`),
+  KEY `idx_lrc_course` (`course_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学习路线-课程关联（有序引用）';
 
--- T05 B 站课程（1 条课程 = 1 个 B 站视频）
+-- T05 B 站课程（1 条课程 = 1 个 B 站视频；可归属多个学科，见 T28）
 CREATE TABLE `courses` (
   `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `stage_id`         BIGINT UNSIGNED NOT NULL COMMENT '所属阶段 ID（逻辑关联 stages.id）',
   `name`             VARCHAR(100)    NOT NULL COMMENT '课程名称',
   `bv_id`            VARCHAR(20)     NOT NULL COMMENT 'B 站视频 BV 号（规范播放地址由服务端按 https://www.bilibili.com/video/{bv_id} 拼接）',
   `cover_image_url`  VARCHAR(500)    NULL     DEFAULT NULL COMMENT '封面图地址（选填）',
   `up_name`          VARCHAR(50)     NULL     DEFAULT NULL COMMENT 'UP 主（选填）',
   `duration`         VARCHAR(16)     NULL     DEFAULT NULL COMMENT '时长展示文本（选填，如 32:15）',
   `description`      VARCHAR(500)    NULL     DEFAULT NULL COMMENT '简介（选填）',
-  `sort_order`       INT             NOT NULL DEFAULT 1 COMMENT '阶段内排序号（升序）',
+  `sort_order`       INT             NOT NULL DEFAULT 1 COMMENT '全局排序号（升序）',
   `status`           VARCHAR(8)      NOT NULL DEFAULT 'off' COMMENT '状态：on=上架，off=下架（新建默认下架）',
   `created_at`       DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
   `updated_at`       DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间（UTC）',
   PRIMARY KEY (`id`),
-  KEY `idx_courses_stage_sort` (`stage_id`, `sort_order`),
+  KEY `idx_courses_sort` (`sort_order`),
   KEY `idx_courses_bv` (`bv_id`),
   KEY `idx_courses_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='B 站课程';
@@ -428,7 +426,7 @@ CREATE TABLE `operation_logs` (
   `operator_account`   VARCHAR(50)     NOT NULL COMMENT '操作人账号快照（登录失败时为提交的账号）',
   `operator_name`      VARCHAR(50)     NOT NULL DEFAULT '' COMMENT '操作人姓名快照（未知时为空字符串）',
   `module`             VARCHAR(20)     NOT NULL COMMENT '所属模块编码：auth/subject/stage/route/course/question/interview_q/student/user/role/setting/log',
-  `action`             VARCHAR(20)     NOT NULL COMMENT '操作类型编码：login/create/update/delete/online/offline/enable/disable/reset_password/export/arrange/grant_permission/clear',
+  `action`             VARCHAR(20)     NOT NULL COMMENT '操作类型编码：login/create/update/delete/online/offline/enable/disable/reset_password/export/import/arrange/grant_permission/clear',
   `target`             VARCHAR(255)    NULL     DEFAULT NULL COMMENT '操作对象描述（如：学科「Java 开发」）',
   `result`             VARCHAR(8)      NOT NULL COMMENT '操作结果：success=成功，failure=失败',
   `ip`                 VARCHAR(45)     NULL     DEFAULT NULL COMMENT '来源 IP（IPv4 / IPv6）',
@@ -455,6 +453,17 @@ CREATE TABLE `system_settings` (
   `updated_at`            DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间（UTC）',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='系统设置（单行配置，id 固定为 1）';
+
+-- T28 课程-学科关联（一门课程可归属多个学科，至少归属一个）
+CREATE TABLE `course_subjects` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `course_id`   BIGINT UNSIGNED NOT NULL COMMENT '课程 ID（逻辑关联 courses.id）',
+  `subject_id`  BIGINT UNSIGNED NOT NULL COMMENT '学科 ID（逻辑关联 subjects.id）',
+  `created_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '创建时间（UTC）',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cs_course_subject` (`course_id`, `subject_id`),
+  KEY `idx_cs_subject` (`subject_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程-学科关联（多对多）';
 
 -- ============================================================================
 -- 七、初始化基础数据

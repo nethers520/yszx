@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.content.mapper.SubjectMapper">
+
+    <!-- 批量统计学科下的阶段数 -->
+    <select id="selectStageCounts" resultType="com.yunshu.zhixue.modules.content.vo.RefCountVO">
+        SELECT subject_id AS ref_id, COUNT(*) AS `count`
+        FROM stages
+        WHERE subject_id IN
+        <foreach collection="subjectIds" item="subjectId" open="(" separator="," close=")">
+            #{subjectId}
+        </foreach>
+        GROUP BY subject_id
+    </select>
+
+    <!-- 批量统计学科下的学习路线数 -->
+    <select id="selectRouteCounts" resultType="com.yunshu.zhixue.modules.content.vo.RefCountVO">
+        SELECT subject_id AS ref_id, COUNT(*) AS `count`
+        FROM learning_routes
+        WHERE subject_id IN
+        <foreach collection="subjectIds" item="subjectId" open="(" separator="," close=")">
+            #{subjectId}
+        </foreach>
+        GROUP BY subject_id
+    </select>
+
+    <!-- 学科删除前引用校验 -->
+    <select id="selectRefCheck" resultType="com.yunshu.zhixue.modules.content.vo.SubjectRefCheckVO">
+        SELECT
+            (SELECT COUNT(*) FROM stages WHERE subject_id = #{subjectId})              AS stage_count,
+            (SELECT COUNT(*) FROM learning_routes WHERE subject_id = #{subjectId})     AS route_count,
+            (SELECT COUNT(*) FROM course_subjects WHERE subject_id = #{subjectId})     AS course_count,
+            (SELECT COUNT(*) FROM interview_questions WHERE subject_id = #{subjectId}) AS interview_question_count,
+            (SELECT COUNT(*) FROM interviews WHERE subject_id = #{subjectId})          AS interview_count
+    </select>
+
+    <!-- A67 学科管理全局统计（不区分上下架） -->
+    <select id="selectStats" resultType="com.yunshu.zhixue.modules.content.vo.SubjectStatsVO">
+        SELECT
+            (SELECT COUNT(*) FROM subjects)                    AS subject_total,
+            (SELECT COUNT(DISTINCT subject_id) FROM stages)    AS subject_with_stage_count,
+            (SELECT COUNT(*) FROM stages)                      AS stage_total,
+            (SELECT COUNT(*) FROM questions)                   AS question_total
+    </select>
+
+</mapper>

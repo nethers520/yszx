@@ -21,7 +21,8 @@ public enum OperationAction {
     DISABLE("disable", "禁用"),
     RESET_PASSWORD("reset_password", "重置密码"),
     EXPORT("export", "导出"),
-    ARRANGE("arrange", "阶段编排"),
+    IMPORT("import", "批量导入"),
+    ARRANGE("arrange", "课程编排"),
     GRANT_PERMISSION("grant_permission", "配置权限"),
     CLEAR("clear", "清空");
 

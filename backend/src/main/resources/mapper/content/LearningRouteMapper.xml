@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.content.mapper.LearningRouteMapper">
+
+    <!-- 批量统计路线内的课程数（不区分状态） -->
+    <select id="selectCourseCounts" resultType="com.yunshu.zhixue.modules.content.vo.RefCountVO">
+        SELECT route_id AS ref_id, COUNT(*) AS `count`
+        FROM learning_route_courses
+        WHERE route_id IN
+        <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+            #{routeId}
+        </foreach>
+        GROUP BY route_id
+    </select>
+
+    <!-- 查询路线内的课程列表（sortOrder 为课程在路线内的顺序号） -->
+    <select id="selectRouteCourses" resultType="com.yunshu.zhixue.modules.content.vo.RouteCourseItemVO">
+        SELECT lrc.course_id, c.name, lrc.sort_order
+        FROM learning_route_courses lrc
+        INNER JOIN courses c ON c.id = lrc.course_id
+        WHERE lrc.route_id = #{routeId}
+        ORDER BY lrc.sort_order ASC, lrc.id ASC
+    </select>
+
+</mapper>

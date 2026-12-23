@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.content.mapper.StageMapper">
+
+    <!-- 批量统计阶段下的刷题题目数 -->
+    <select id="selectQuestionCounts" resultType="com.yunshu.zhixue.modules.content.vo.RefCountVO">
+        SELECT stage_id AS ref_id, COUNT(*) AS `count`
+        FROM questions
+        WHERE stage_id IN
+        <foreach collection="stageIds" item="stageId" open="(" separator="," close=")">
+            #{stageId}
+        </foreach>
+        GROUP BY stage_id
+    </select>
+
+    <!-- 阶段删除前引用校验 -->
+    <select id="selectRefCheck" resultType="com.yunshu.zhixue.modules.content.vo.StageRefCheckVO">
+        SELECT
+            (SELECT COUNT(*) FROM questions WHERE stage_id = #{stageId})    AS question_count,
+            (SELECT COUNT(*) FROM practices WHERE stage_id = #{stageId})    AS practice_count
+    </select>
+
+</mapper>

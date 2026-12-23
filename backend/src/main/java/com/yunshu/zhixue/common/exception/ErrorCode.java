@@ -54,7 +54,7 @@ public enum ErrorCode {
     ROLE_NAME_EXISTS(HttpStatus.CONFLICT, "角色名称已存在"),
     SUBJECT_IN_USE(HttpStatus.CONFLICT, "该学科下存在内容或学员记录，不能删除，请改为下架"),
     STAGE_IN_USE(HttpStatus.CONFLICT, "该阶段下存在内容或学习记录，不能删除，请改为下架"),
-    COURSE_IN_USE(HttpStatus.CONFLICT, "已有学员学习过该课程，不能删除，请改为下架"),
+    COURSE_IN_USE(HttpStatus.CONFLICT, "该课程已被学员学习或被学习路线引用，不能删除，请改为下架"),
     QUESTION_IN_USE(HttpStatus.CONFLICT, "该题目已有学员作答或错题记录，不能删除，请改为下架"),
     INTERVIEW_QUESTION_IN_USE(HttpStatus.CONFLICT, "该面试题已被面试记录引用，不能删除，请改为下架"),
     ROLE_IN_USE(HttpStatus.CONFLICT, "仍有系统用户绑定该角色，请先解除绑定后再删除"),

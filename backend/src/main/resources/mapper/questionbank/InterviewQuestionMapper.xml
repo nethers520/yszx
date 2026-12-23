@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.questionbank.mapper.InterviewQuestionMapper">
+
+    <!-- A37 面试题列表分页查询 -->
+    <select id="selectAdminPage" resultType="com.yunshu.zhixue.modules.questionbank.vo.InterviewQuestionAdminListItemVO">
+        SELECT
+            iq.id,
+            iq.subject_id,
+            sub.name AS subject_name,
+            iq.content,
+            iq.status,
+            iq.updated_at
+        FROM interview_questions iq
+        INNER JOIN subjects sub ON sub.id = iq.subject_id
+        <where>
+            <if test="query.keyword != null and query.keyword != ''">
+                AND iq.content LIKE CONCAT('%', #{query.keyword}, '%')
+            </if>
+            <if test="query.subjectId != null">
+                AND iq.subject_id = #{query.subjectId}
+            </if>
+            <if test="query.status != null and query.status != ''">
+                AND iq.status = #{query.status}
+            </if>
+        </where>
+        ORDER BY sub.sort_order ASC, iq.id ASC
+    </select>
+
+    <!-- 面试题删除前引用校验 -->
+    <select id="selectRefCheck" resultType="com.yunshu.zhixue.modules.questionbank.vo.InterviewQuestionRefCheckVO">
+        SELECT
+            (SELECT COUNT(*) FROM interview_question_items WHERE interview_question_id = #{questionId}) AS item_count
+    </select>
+
+</mapper>
