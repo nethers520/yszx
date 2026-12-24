@@ -9,7 +9,6 @@
             iq.subject_id,
             sub.name AS subject_name,
             iq.content,
-            iq.status,
             iq.updated_at
         FROM interview_questions iq
         INNER JOIN subjects sub ON sub.id = iq.subject_id
@@ -19,9 +18,6 @@
             </if>
             <if test="query.subjectId != null">
                 AND iq.subject_id = #{query.subjectId}
-            </if>
-            <if test="query.status != null and query.status != ''">
-                AND iq.status = #{query.status}
             </if>
         </where>
         ORDER BY sub.sort_order ASC, iq.id ASC

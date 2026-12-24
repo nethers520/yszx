@@ -171,6 +171,14 @@ public class SubjectService {
         return new SubjectBriefVO(subject.getId(), subject.getName());
     }
 
+    /** 获取全部学科简要信息（题库批量导入等按名称匹配场景使用） */
+    public List<SubjectBriefVO> listAllBriefs() {
+        return subjectMapper.selectList(Wrappers.<Subject>query().orderByAsc("sort_order").orderByAsc("id"))
+                .stream()
+                .map(subject -> new SubjectBriefVO(subject.getId(), subject.getName()))
+                .toList();
+    }
+
     // ---------------- 私有辅助 ----------------
 
     private Subject requireSubject(Long subjectId) {

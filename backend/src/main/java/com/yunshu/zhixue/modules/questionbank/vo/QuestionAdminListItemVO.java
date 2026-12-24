@@ -30,8 +30,5 @@ public class QuestionAdminListItemVO {
 
     private Integer sortOrder;
 
-    /** 状态：on=上架，off=下架 */
-    private String status;
-
     private LocalDateTime updatedAt;
 }

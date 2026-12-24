@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yunshu.zhixue.modules.studentadmin.mapper.StudentAdminMapper">
+
+    <!-- A44 路线进度：仅上架路线；课程仅统计上架课程（按路线去重） -->
+    <select id="selectRouteProgress" resultType="com.yunshu.zhixue.modules.studentadmin.vo.RouteProgressVO">
+        SELECT
+            r.id AS route_id,
+            r.name AS route_name,
+            COALESCE(completed.completed_count, 0) AS completed_course_count,
+            COALESCE(total.total_count, 0) AS total_course_count
+        FROM learning_routes r
+        LEFT JOIN (
+            SELECT lrc.route_id, COUNT(DISTINCT lrc.course_id) AS total_count
+            FROM learning_route_courses lrc
+            INNER JOIN courses c ON c.id = lrc.course_id AND c.status = 'on'
+            GROUP BY lrc.route_id
+        ) total ON total.route_id = r.id
+        LEFT JOIN (
+            SELECT lrc.route_id, COUNT(DISTINCT cc.course_id) AS completed_count
+            FROM course_completions cc
+            INNER JOIN learning_route_courses lrc ON lrc.course_id = cc.course_id
+            INNER JOIN courses c ON c.id = lrc.course_id AND c.status = 'on'
+            WHERE cc.student_id = #{studentId}
+            GROUP BY lrc.route_id
+        ) completed ON completed.route_id = r.id
+        WHERE r.status = 'on'
+        ORDER BY r.sort_order ASC, r.id ASC
+    </select>
+
+    <!-- A44 课程完成记录（历史记录，含已下架课程） -->
+    <select id="selectCompletions" resultType="com.yunshu.zhixue.modules.studentadmin.vo.StudentCompletionVO">
+        SELECT
+            cc.course_id,
+            c.name AS course_name,
+            cc.completed_at
+        FROM course_completions cc
+        INNER JOIN courses c ON c.id = cc.course_id
+        WHERE cc.student_id = #{studentId}
+        ORDER BY cc.completed_at DESC, cc.id DESC
+    </select>
+
+    <!-- 批量查询课程所属学科 -->
+    <select id="selectSubjectsByCourseIds" resultType="com.yunshu.zhixue.modules.studentadmin.vo.StudentSubjectRowVO">
+        SELECT
+            cs.course_id,
+            s.id AS subject_id,
+            s.name AS subject_name
+        FROM course_subjects cs
+        INNER JOIN subjects s ON s.id = cs.subject_id
+        WHERE cs.course_id IN
+        <foreach collection="courseIds" item="courseId" open="(" separator="," close=")">
+            #{courseId}
+        </foreach>
+        ORDER BY s.sort_order ASC, s.id ASC
+    </select>
+
+    <!-- A44 已完成的练习记录（按完成时间倒序） -->
+    <select id="selectFinishedPractices" resultType="com.yunshu.zhixue.modules.studentadmin.vo.FinishedPracticeVO">
+        SELECT
+            p.id AS practice_id,
+            p.mode,
+            p.stage_id,
+            st.name AS stage_name,
+            p.finished_at,
+            p.total_count,
+            p.correct_count
+        FROM practices p
+        LEFT JOIN stages st ON st.id = p.stage_id
+        WHERE p.student_id = #{studentId}
+          AND p.finished_at IS NOT NULL
+        ORDER BY p.finished_at DESC, p.id DESC
+    </select>
+
+    <!-- A44 刷题统计 -->
+    <select id="selectPracticeStats" resultType="com.yunshu.zhixue.modules.studentadmin.vo.PracticeStatsRow">
+        SELECT
+            (SELECT COUNT(*) FROM answers WHERE student_id = #{studentId})                         AS total_answers,
+            (SELECT COUNT(*) FROM answers WHERE student_id = #{studentId} AND result = 'correct')  AS correct_answers,
+            (SELECT COUNT(*) FROM wrong_questions WHERE student_id = #{studentId} AND status = 'active') AS wrong_question_count
+    </select>
+
+    <!-- A44 面试记录列表 -->
+    <select id="selectInterviews" resultType="com.yunshu.zhixue.modules.studentadmin.vo.StudentInterviewVO">
+        SELECT
+            iv.id AS interview_id,
+            iv.subject_id,
+            sub.name AS subject_name,
+            iv.status,
+            iv.started_at,
+            iv.submitted_at,
+            iv.finished_at,
+            iv.total_score,
+            iv.grade
+        FROM interviews iv
+        LEFT JOIN subjects sub ON sub.id = iv.subject_id
+        WHERE iv.student_id = #{studentId}
+        ORDER BY iv.started_at DESC, iv.id DESC
+    </select>
+
+    <!-- A45 面试报告基础信息（校验面试归属该学员） -->
+    <select id="selectReportBase" resultType="com.yunshu.zhixue.modules.studentadmin.vo.StudentReportBaseVO">
+        SELECT
+            iv.id AS interview_id,
+            iv.subject_id,
+            sub.name AS subject_name,
+            iv.status,
+            iv.started_at,
+            iv.expire_at,
+            iv.submitted_at,
+            iv.finished_at,
+            iv.total_score,
+            iv.grade,
+            iv.summary,
+            iv.fail_reason
+        FROM interviews iv
+        LEFT JOIN subjects sub ON sub.id = iv.subject_id
+        WHERE iv.id = #{interviewId}
+          AND iv.student_id = #{studentId}
+    </select>
+
+    <!-- A45 面试报告逐题明细 -->
+    <select id="selectReportQuestions" resultType="com.yunshu.zhixue.modules.studentadmin.vo.InterviewQuestionDetailVO">
+        SELECT
+            iqi.seq,
+            iqi.interview_question_id,
+            iq.content,
+            iqi.answer_text,
+            iqi.score,
+            iqi.comment,
+            iq.reference_points
+        FROM interview_question_items iqi
+        LEFT JOIN interview_questions iq ON iq.id = iqi.interview_question_id
+        WHERE iqi.interview_id = #{interviewId}
+        ORDER BY iqi.seq ASC
+    </select>
+
+    <!-- A45 面试题配图 -->
+    <select id="selectInterviewQuestionImages" resultType="com.yunshu.zhixue.modules.studentadmin.vo.InterviewQuestionImageRowVO">
+        SELECT
+            interview_question_id,
+            image_url
+        FROM interview_question_assets
+        WHERE interview_question_id IN
+        <foreach collection="questionIds" item="questionId" open="(" separator="," close=")">
+            #{questionId}
+        </foreach>
+        ORDER BY interview_question_id ASC, sort_order ASC, id ASC
+    </select>
+
+    <!-- A48 批量查询学员导出统计 -->
+    <select id="selectExportStats" resultType="com.yunshu.zhixue.modules.studentadmin.vo.StudentExportStatVO">
+        SELECT
+            s.id AS student_id,
+            (SELECT COUNT(*) FROM course_completions cc WHERE cc.student_id = s.id) AS completed_course_count,
+            (SELECT COUNT(*) FROM answers a WHERE a.student_id = s.id)              AS total_answers,
+            (SELECT COUNT(*) FROM answers a WHERE a.student_id = s.id AND a.result = 'correct') AS correct_answers,
+            (SELECT COUNT(*) FROM interviews iv WHERE iv.student_id = s.id)         AS interview_count
+        FROM students s
+        WHERE s.id IN
+        <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+            #{studentId}
+        </foreach>
+    </select>
+
+</mapper>

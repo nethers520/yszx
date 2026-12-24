@@ -13,7 +13,6 @@
             c.duration,
             c.description,
             c.sort_order,
-            c.status,
             c.created_at,
             c.updated_at
         FROM courses c
@@ -26,9 +25,6 @@
                     SELECT 1 FROM course_subjects cs
                     WHERE cs.course_id = c.id AND cs.subject_id = #{query.subjectId}
                 )
-            </if>
-            <if test="query.status != null and query.status != ''">
-                AND c.status = #{query.status}
             </if>
         </where>
         ORDER BY c.sort_order ASC, c.id ASC

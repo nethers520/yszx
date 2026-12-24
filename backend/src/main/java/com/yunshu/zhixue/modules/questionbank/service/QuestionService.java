@@ -94,6 +94,7 @@ public class QuestionService {
     public QuestionAdminDetailVO create(QuestionSaveRequest request, Long operatorId, String clientIp) {
         stageService.requireStageBrief(request.getStageId());
         NormalizedQuestion normalized = validateAndNormalize(request);
+        ensureNotDuplicate(request.getStageId(), normalized, null);
 
         Question question = new Question();
         question.setStageId(request.getStageId());
@@ -104,7 +105,7 @@ public class QuestionService {
         question.setReferenceAnswer(normalized.referenceAnswer());
         question.setScoringPoints(normalized.scoringPoints());
         question.setSortOrder(request.getSortOrder());
-        question.setStatus(StringUtils.hasText(request.getStatus()) ? request.getStatus() : ContentStatus.OFF.getCode());
+        question.setStatus(ContentStatus.ON.getCode());
         questionMapper.insert(question);
         insertChildren(question.getId(), normalized);
 
@@ -117,11 +118,9 @@ public class QuestionService {
     @Transactional
     public QuestionAdminDetailVO update(Long questionId, QuestionSaveRequest request, Long operatorId, String clientIp) {
         Question question = requireQuestion(questionId);
-        if (!StringUtils.hasText(request.getStatus())) {
-            throw BizException.validation("status", "请选择状态");
-        }
         stageService.requireStageBrief(request.getStageId());
         NormalizedQuestion normalized = validateAndNormalize(request);
+        ensureNotDuplicate(request.getStageId(), normalized, questionId);
 
         questionMapper.update(null, Wrappers.<Question>update()
                 .eq("id", questionId)
@@ -132,26 +131,13 @@ public class QuestionService {
                 .set("analysis", normalized.analysis())
                 .set("reference_answer", normalized.referenceAnswer())
                 .set("scoring_points", normalized.scoringPoints())
-                .set("sort_order", request.getSortOrder())
-                .set("status", request.getStatus()));
+                .set("sort_order", request.getSortOrder()));
         deleteChildren(questionId);
         insertChildren(questionId, normalized);
 
         adminOperationLogger.record(operatorId, OperationModule.QUESTION, OperationAction.UPDATE,
                 target(normalized.stem()), clientIp);
         return loadDetail(requireQuestion(questionId));
-    }
-
-    /** A35 题目上架 / 下架（置为相同状态视为幂等成功，不重复记日志） */
-    public ContentStatusVO updateStatus(Long questionId, String status, Long operatorId, String clientIp) {
-        Question question = requireQuestion(questionId);
-        if (!status.equals(question.getStatus())) {
-            questionMapper.update(null, Wrappers.<Question>update().eq("id", questionId).set("status", status));
-            OperationAction action = ContentStatus.ON.getCode().equals(status)
-                    ? OperationAction.ONLINE : OperationAction.OFFLINE;
-            adminOperationLogger.record(operatorId, OperationModule.QUESTION, action, target(question.getStem()), clientIp);
-        }
-        return new ContentStatusVO(questionId, status);
     }
 
     /** A36 删除题目（存在作答或错题记录时拒绝；否则同事务删除题目及其选项 / 正确答案项 / 配图） */
@@ -167,6 +153,50 @@ public class QuestionService {
         adminOperationLogger.record(operatorId, OperationModule.QUESTION, OperationAction.DELETE,
                 target(question.getStem()), clientIp);
         return new DeletedVO(true);
+    }
+
+    /** A72 批量删除题目：可删除的直接删除，被作答/错题引用的跳过并返回原因 */
+    @Transactional
+    public com.yunshu.zhixue.common.vo.BatchDeleteResultVO batchDelete(java.util.List<Long> ids,
+                                                                      Long operatorId, String clientIp) {
+        java.util.LinkedHashSet<Long> distinctIds = new java.util.LinkedHashSet<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null) {
+                    distinctIds.add(id);
+                }
+            }
+        }
+        int deletedCount = 0;
+        java.util.List<com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO> skipped = new java.util.ArrayList<>();
+        for (Long questionId : distinctIds) {
+            Question question = questionMapper.selectById(questionId);
+            if (question == null) {
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(questionId, null, "题目不存在"));
+                continue;
+            }
+            QuestionRefCheckVO refCheck = questionMapper.selectRefCheck(questionId);
+            if (refCheck.hasAnyReference()) {
+                java.util.List<String> reasons = new java.util.ArrayList<>();
+                if (refCheck.getAnswerCount() != null && refCheck.getAnswerCount() > 0) {
+                    reasons.add("已存在作答记录");
+                }
+                if (refCheck.getWrongQuestionCount() != null && refCheck.getWrongQuestionCount() > 0) {
+                    reasons.add("已被错题本收录");
+                }
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(questionId, question.getStem(),
+                        String.join("、", reasons) + "，不能删除"));
+                continue;
+            }
+            deleteChildren(questionId);
+            questionMapper.deleteById(questionId);
+            deletedCount++;
+        }
+        if (deletedCount > 0) {
+            adminOperationLogger.record(operatorId, OperationModule.QUESTION, OperationAction.DELETE,
+                    "题目（批量删除：成功 " + deletedCount + " 条，跳过 " + skipped.size() + " 条）", clientIp);
+        }
+        return new com.yunshu.zhixue.common.vo.BatchDeleteResultVO(deletedCount, skipped);
     }
 
     // ---------------- 题型校验与标准化 ----------------
@@ -323,6 +353,43 @@ public class QuestionService {
                 options, correctKeys, assets);
     }
 
+    /** 同阶段内存在完整内容完全相同的题目时拒绝保存（编辑时排除自身） */
+    private void ensureNotDuplicate(Long stageId, NormalizedQuestion normalized, Long excludeQuestionId) {
+        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Question> wrapper = Wrappers.<Question>query()
+                .eq("stage_id", stageId)
+                .eq("stem", normalized.stem());
+        if (excludeQuestionId != null) {
+            wrapper.ne("id", excludeQuestionId);
+        }
+        List<Question> candidates = questionMapper.selectList(wrapper);
+        if (candidates.isEmpty()) {
+            return;
+        }
+        List<Long> candidateIds = candidates.stream().map(Question::getId).toList();
+        Map<Long, List<QuestionOption>> optionMap = questionOptionMapper.selectList(
+                        Wrappers.<QuestionOption>query().in("question_id", candidateIds))
+                .stream()
+                .collect(Collectors.groupingBy(QuestionOption::getQuestionId));
+        Map<Long, List<QuestionAnswerOption>> answerMap = questionAnswerOptionMapper.selectList(
+                        Wrappers.<QuestionAnswerOption>query().in("question_id", candidateIds))
+                .stream()
+                .collect(Collectors.groupingBy(QuestionAnswerOption::getQuestionId));
+        List<QuestionSignatures.OptionEntry> optionEntries = normalized.options().stream()
+                .map(option -> new QuestionSignatures.OptionEntry(option.getOptionKey(), option.getContent()))
+                .toList();
+        String signature = QuestionSignatures.of(normalized.type(), normalized.level(), normalized.stem(),
+                normalized.analysis(), normalized.referenceAnswer(), normalized.scoringPoints(),
+                optionEntries, normalized.correctOptionKeys());
+        for (Question candidate : candidates) {
+            String candidateSignature = QuestionSignatures.fromEntities(candidate,
+                    optionMap.getOrDefault(candidate.getId(), List.of()),
+                    answerMap.getOrDefault(candidate.getId(), List.of()));
+            if (signature.equals(candidateSignature)) {
+                throw BizException.validation("stem", "已存在完全相同的题目");
+            }
+        }
+    }
+
     private void collectImages(List<FieldErrorItem> errors, String field, List<String> urls,
                                String fieldType, String optionKey, List<AssetEntry> out) {
         if (urls == null || urls.isEmpty()) {
@@ -425,7 +492,6 @@ public class QuestionService {
         vo.setOptions(options);
         vo.setCorrectOptionKeys(correctOptionKeys);
         vo.setSortOrder(question.getSortOrder());
-        vo.setStatus(question.getStatus());
         vo.setCreatedAt(question.getCreatedAt());
         vo.setUpdatedAt(question.getUpdatedAt());
         return vo;

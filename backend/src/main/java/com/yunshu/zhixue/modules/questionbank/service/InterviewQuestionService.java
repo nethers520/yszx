@@ -63,13 +63,15 @@ public class InterviewQuestionService {
     public InterviewQuestionAdminDetailVO create(InterviewQuestionSaveRequest request, Long operatorId, String clientIp) {
         subjectService.requireSubjectBrief(request.getSubjectId());
         List<String> images = normalizeImages(request.getImages());
+        ensureNotDuplicate(request.getSubjectId(), request.getContent().trim(),
+                request.getReferencePoints().trim(), request.getScoringPoints().trim(), null);
 
         InterviewQuestion question = new InterviewQuestion();
         question.setSubjectId(request.getSubjectId());
         question.setContent(request.getContent().trim());
         question.setReferencePoints(request.getReferencePoints().trim());
         question.setScoringPoints(request.getScoringPoints().trim());
-        question.setStatus(StringUtils.hasText(request.getStatus()) ? request.getStatus() : ContentStatus.OFF.getCode());
+        question.setStatus(ContentStatus.ON.getCode());
         interviewQuestionMapper.insert(question);
         insertAssets(question.getId(), images);
 
@@ -83,20 +85,19 @@ public class InterviewQuestionService {
     public InterviewQuestionAdminDetailVO update(Long questionId, InterviewQuestionSaveRequest request,
                                                  Long operatorId, String clientIp) {
         InterviewQuestion question = requireQuestion(questionId);
-        if (!StringUtils.hasText(request.getStatus())) {
-            throw BizException.validation("status", "请选择状态");
-        }
         subjectService.requireSubjectBrief(request.getSubjectId());
         List<String> images = normalizeImages(request.getImages());
         String content = request.getContent().trim();
+        String referencePoints = request.getReferencePoints().trim();
+        String scoringPoints = request.getScoringPoints().trim();
+        ensureNotDuplicate(request.getSubjectId(), content, referencePoints, scoringPoints, questionId);
 
         interviewQuestionMapper.update(null, Wrappers.<InterviewQuestion>update()
                 .eq("id", questionId)
                 .set("subject_id", request.getSubjectId())
                 .set("content", content)
-                .set("reference_points", request.getReferencePoints().trim())
-                .set("scoring_points", request.getScoringPoints().trim())
-                .set("status", request.getStatus()));
+                .set("reference_points", referencePoints)
+                .set("scoring_points", scoringPoints));
         interviewQuestionAssetMapper.delete(
                 Wrappers.<InterviewQuestionAsset>query().eq("interview_question_id", questionId));
         insertAssets(questionId, images);
@@ -104,20 +105,6 @@ public class InterviewQuestionService {
         adminOperationLogger.record(operatorId, OperationModule.INTERVIEW_Q, OperationAction.UPDATE,
                 target(content), clientIp);
         return loadDetail(requireQuestion(questionId));
-    }
-
-    /** A41 面试题上架 / 下架（置为相同状态视为幂等成功，不重复记日志） */
-    public ContentStatusVO updateStatus(Long questionId, String status, Long operatorId, String clientIp) {
-        InterviewQuestion question = requireQuestion(questionId);
-        if (!status.equals(question.getStatus())) {
-            interviewQuestionMapper.update(null,
-                    Wrappers.<InterviewQuestion>update().eq("id", questionId).set("status", status));
-            OperationAction action = ContentStatus.ON.getCode().equals(status)
-                    ? OperationAction.ONLINE : OperationAction.OFFLINE;
-            adminOperationLogger.record(operatorId, OperationModule.INTERVIEW_Q, action,
-                    target(question.getContent()), clientIp);
-        }
-        return new ContentStatusVO(questionId, status);
     }
 
     /** A42 删除面试题（被面试记录引用时拒绝；否则同事务删除面试题及其配图） */
@@ -136,7 +123,63 @@ public class InterviewQuestionService {
         return new DeletedVO(true);
     }
 
+    /** A73 批量删除面试题：可删除的直接删除，被面试记录引用的跳过并返回原因 */
+    @Transactional
+    public com.yunshu.zhixue.common.vo.BatchDeleteResultVO batchDelete(java.util.List<Long> ids,
+                                                                      Long operatorId, String clientIp) {
+        java.util.LinkedHashSet<Long> distinctIds = new java.util.LinkedHashSet<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null) {
+                    distinctIds.add(id);
+                }
+            }
+        }
+        int deletedCount = 0;
+        java.util.List<com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO> skipped = new java.util.ArrayList<>();
+        for (Long questionId : distinctIds) {
+            InterviewQuestion question = interviewQuestionMapper.selectById(questionId);
+            if (question == null) {
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(questionId, null, "面试题不存在"));
+                continue;
+            }
+            InterviewQuestionRefCheckVO refCheck = interviewQuestionMapper.selectRefCheck(questionId);
+            if (refCheck.hasAnyReference()) {
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(questionId, question.getContent(),
+                        "已被面试记录引用，不能删除"));
+                continue;
+            }
+            interviewQuestionAssetMapper.delete(
+                    Wrappers.<InterviewQuestionAsset>query().eq("interview_question_id", questionId));
+            interviewQuestionMapper.deleteById(questionId);
+            deletedCount++;
+        }
+        if (deletedCount > 0) {
+            adminOperationLogger.record(operatorId, OperationModule.INTERVIEW_Q, OperationAction.DELETE,
+                    "面试题（批量删除：成功 " + deletedCount + " 条，跳过 " + skipped.size() + " 条）", clientIp);
+        }
+        return new com.yunshu.zhixue.common.vo.BatchDeleteResultVO(deletedCount, skipped);
+    }
+
     // ---------------- 私有辅助 ----------------
+
+    /** 同属学科下存在完整内容完全相同的面试题时拒绝保存（编辑时排除自身） */
+    private void ensureNotDuplicate(Long subjectId, String content, String referencePoints,
+                                    String scoringPoints, Long excludeQuestionId) {
+        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<InterviewQuestion> wrapper =
+                Wrappers.<InterviewQuestion>query()
+                        .eq("subject_id", subjectId)
+                        .eq("content", content);
+        if (excludeQuestionId != null) {
+            wrapper.ne("id", excludeQuestionId);
+        }
+        String signature = InterviewQuestionSignatures.of(subjectId, content, referencePoints, scoringPoints);
+        for (InterviewQuestion candidate : interviewQuestionMapper.selectList(wrapper)) {
+            if (signature.equals(InterviewQuestionSignatures.fromEntity(candidate))) {
+                throw BizException.validation("content", "已存在完全相同的面试题");
+            }
+        }
+    }
 
     private InterviewQuestion requireQuestion(Long questionId) {
         InterviewQuestion question = interviewQuestionMapper.selectById(questionId);
@@ -188,7 +231,6 @@ public class InterviewQuestionService {
         vo.setImages(images);
         vo.setReferencePoints(question.getReferencePoints());
         vo.setScoringPoints(question.getScoringPoints());
-        vo.setStatus(question.getStatus());
         vo.setCreatedAt(question.getCreatedAt());
         vo.setUpdatedAt(question.getUpdatedAt());
         return vo;

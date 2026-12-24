@@ -14,7 +14,6 @@
             q.level,
             q.stem,
             q.sort_order,
-            q.status,
             q.updated_at
         FROM questions q
         INNER JOIN stages st ON st.id = q.stage_id
@@ -34,9 +33,6 @@
             </if>
             <if test="query.level != null and query.level != ''">
                 AND q.level = #{query.level}
-            </if>
-            <if test="query.status != null and query.status != ''">
-                AND q.status = #{query.status}
             </if>
         </where>
         ORDER BY sub.sort_order ASC, st.sort_order ASC, q.sort_order ASC, q.id ASC

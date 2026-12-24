@@ -31,7 +31,4 @@ public class QuestionQuery extends PageQuery {
     @Pattern(regexp = "^(basic|advanced)$", message = "难度只能为 basic 或 advanced")
     private String level;
 
-    /** 状态：on=上架，off=下架 */
-    @Pattern(regexp = "^(on|off)$", message = "状态只能为 on 或 off")
-    private String status;
 }

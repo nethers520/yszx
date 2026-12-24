@@ -20,7 +20,4 @@ public class CourseQuery extends PageQuery {
     /** 所属学科 ID */
     private Long subjectId;
 
-    /** 状态：on=上架，off=下架 */
-    @Pattern(regexp = "^(on|off)$", message = "状态只能为 on 或 off")
-    private String status;
 }

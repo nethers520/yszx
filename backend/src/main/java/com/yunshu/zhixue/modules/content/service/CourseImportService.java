@@ -15,6 +15,7 @@ import com.yunshu.zhixue.modules.content.vo.CourseImportFailureVO;
 import com.yunshu.zhixue.modules.content.vo.CourseImportResultVO;
 import com.yunshu.zhixue.modules.system.service.AdminOperationLogger;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
@@ -46,6 +47,7 @@ import java.util.regex.Pattern;
  * <p>表头列：课程名称、所属学科（支持多学科分隔）、来源（仅 B 站）、时长（分钟）、BV号、封面、播放链接。
  * 成功行以「下架」状态入库并合并同一行的重复学科；失败行跳过并记录行号与原因。</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CourseImportService {
@@ -143,7 +145,7 @@ public class CourseImportService {
                     course.setCoverImageUrl(normalizeCoverUrl(cover));
                     course.setDuration(duration);
                     course.setSortOrder(sortOrder);
-                    course.setStatus(ContentStatus.OFF.getCode());
+                    course.setStatus(ContentStatus.ON.getCode());
                     courseMapper.insert(course);
                     for (Long subjectId : subjectIds) {
                         CourseSubject relation = new CourseSubject();
@@ -162,6 +164,7 @@ public class CourseImportService {
         } catch (BizException ex) {
             throw ex;
         } catch (Exception ex) {
+            log.warn("Excel 文件解析失败", ex);
             throw BizException.validation("file", "Excel 文件解析失败，请确认文件未损坏且格式正确");
         }
 
@@ -267,7 +270,17 @@ public class CourseImportService {
         if (cell == null) {
             return "";
         }
-        return formatter.formatCellValue(cell, evaluator);
+        try {
+            return formatter.formatCellValue(cell, evaluator);
+        } catch (Exception ex) {
+            // 单元格被误存为无效公式（如文本以 = 开头）时回退为原始文本，避免整批导入回滚
+            log.warn("Excel 单元格解析失败，已回退为原始文本: {}", ex.getMessage());
+            try {
+                return formatter.formatCellValue(cell);
+            } catch (Exception fallbackEx) {
+                return "";
+            }
+        }
     }
 
     private List<Long> resolveSubjectIds(String subjectsText, Map<String, Long> subjectIdByName) {

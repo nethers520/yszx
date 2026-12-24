@@ -564,7 +564,6 @@ async function saveArrange(): Promise<void> {
             >
               <el-option v-for="course in availableCourses" :key="course.id" :label="course.name" :value="course.id">
                 <span>{{ course.name }}</span>
-                <span class="option-sub">{{ course.status === 'on' ? '上架' : '下架' }}</span>
               </el-option>
             </el-select>
             <el-button type="primary" :icon="Plus" :disabled="!addCourseId" @click="addCourse">添加</el-button>

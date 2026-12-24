@@ -193,7 +193,7 @@ class QuestionServiceTest {
 
         assertEquals("judge", result.getType());
         assertEquals("basic", result.getLevel());
-        assertEquals("off", result.getStatus());
+        assertEquals("on", stored.get().getStatus());
         assertEquals(List.of("T"), result.getCorrectOptionKeys());
         assertTrue(result.getOptions().isEmpty());
         assertNull(result.getReferenceAnswer());

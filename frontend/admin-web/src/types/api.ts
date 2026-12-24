@@ -21,3 +21,16 @@ export interface PageResult<T> {
   total: number
   totalPages: number
 }
+
+/** 批量删除被跳过记录 */
+export interface BatchDeleteSkipped {
+  id: string
+  name: string | null
+  reason: string
+}
+
+/** 批量删除结果 */
+export interface BatchDeleteResult {
+  deletedCount: number
+  skipped: BatchDeleteSkipped[]
+}

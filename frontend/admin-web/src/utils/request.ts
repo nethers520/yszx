@@ -43,7 +43,8 @@ function showError(error: ApiError, config?: AxiosRequestConfig): void {
   if (config?.silent) {
     return
   }
-  ElMessage.error(error.message || '请求失败，请稍后重试')
+  const reasons = (error.errors ?? []).map((item) => item.reason).filter(Boolean)
+  ElMessage.error(reasons.length > 0 ? reasons.join('；') : error.message || '请求失败，请稍后重试')
 }
 
 function toApiError(status: number, body?: ApiResponse<unknown>): ApiError {

@@ -8,19 +8,20 @@ import {
   type UploadFile,
   type UploadUserFile,
 } from 'element-plus'
-import { Plus, Refresh, Search, UploadFilled } from '@element-plus/icons-vue'
+import { Delete, Plus, Refresh, Search, UploadFilled } from '@element-plus/icons-vue'
 import ImageUploader from '@/components/ImageUploader.vue'
+import BatchDeleteResultDialog from '@/components/BatchDeleteResultDialog.vue'
 import { usePagination } from '@/composables/usePagination'
 import { formatDateTime } from '@/utils/format'
-import { CONTENT_STATUS_OPTIONS } from '@/utils/dict'
-import { fetchSubjects, type ContentStatus, type SubjectItem } from '@/api/subject'
+import type { BatchDeleteResult } from '@/types/api'
+import { fetchSubjects, type SubjectItem } from '@/api/subject'
 import {
+  batchDeleteCourses,
   createCourse,
   deleteCourse,
   fetchCourses,
   importCourses,
   updateCourse,
-  updateCourseStatus,
   type CourseImportResult,
   type CourseItem,
 } from '@/api/course'
@@ -28,7 +29,6 @@ import {
 // ---------------- 筛选与列表 ----------------
 const keyword = ref('')
 const subjectFilter = ref('')
-const statusFilter = ref<ContentStatus | ''>('')
 const list = ref<CourseItem[]>([])
 const loading = ref(false)
 const { pagination, setTotal, resetPage } = usePagination(10)
@@ -50,7 +50,6 @@ async function loadCourses(): Promise<void> {
     const result = await fetchCourses({
       keyword: keyword.value.trim() || undefined,
       subjectId: subjectFilter.value || undefined,
-      status: statusFilter.value || undefined,
       page: pagination.page,
       size: pagination.size,
     })
@@ -78,7 +77,6 @@ function handleSearch(): void {
 function handleReset(): void {
   keyword.value = ''
   subjectFilter.value = ''
-  statusFilter.value = ''
   resetPage()
   void loadCourses()
 }
@@ -116,7 +114,6 @@ const form = reactive({
   duration: '',
   description: '',
   sortOrder: 1,
-  status: 'off' as ContentStatus,
 })
 
 const rules: FormRules = {
@@ -133,7 +130,6 @@ const rules: FormRules = {
   duration: [{ max: 16, message: '时长长度不能超过 16 个字符', trigger: 'blur' }],
   description: [{ max: 500, message: '简介长度不能超过 500 个字符', trigger: 'blur' }],
   sortOrder: [{ required: true, message: '请输入排序号', trigger: 'change' }],
-  status: [{ required: true, message: '请选择状态', trigger: 'change' }],
 }
 
 function resetForm(): void {
@@ -145,7 +141,6 @@ function resetForm(): void {
   form.duration = ''
   form.description = ''
   form.sortOrder = 1
-  form.status = 'off'
 }
 
 function openCreateDialog(): void {
@@ -170,7 +165,6 @@ function openEditDialog(course: CourseItem): void {
   form.duration = course.duration ?? ''
   form.description = course.description ?? ''
   form.sortOrder = course.sortOrder
-  form.status = course.status
   dialogVisible.value = true
   formRef.value?.clearValidate()
 }
@@ -194,7 +188,6 @@ async function submitForm(): Promise<void> {
       duration: form.duration.trim() || null,
       description: form.description.trim() || null,
       sortOrder: form.sortOrder,
-      status: form.status,
     }
     if (dialogMode.value === 'create') {
       await createCourse(payload)
@@ -268,33 +261,11 @@ async function submitImport(): Promise<void> {
   }
 }
 
-// ---------------- 上下架 / 删除 ----------------
-async function handleToggleStatus(course: CourseItem): Promise<void> {
-  const nextStatus: ContentStatus = course.status === 'on' ? 'off' : 'on'
-  if (nextStatus === 'off') {
-    try {
-      await ElMessageBox.confirm(
-        `下架后课程「${course.name}」在学员端不可见、不可学习（学员历史记录不受影响），确定下架吗？`,
-        '下架课程',
-        { confirmButtonText: '下架', cancelButtonText: '取消', type: 'warning' },
-      )
-    } catch {
-      return
-    }
-  }
-  try {
-    await updateCourseStatus(course.id, nextStatus)
-    ElMessage.success(nextStatus === 'on' ? `已上架课程「${course.name}」` : `已下架课程「${course.name}」`)
-    await loadCourses()
-  } catch {
-    // 错误提示已由请求拦截器统一处理
-  }
-}
-
+// ---------------- 删除 ----------------
 async function handleDelete(course: CourseItem): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确定删除课程「${course.name}」吗？删除后不可恢复；若已被学员学习或被学习路线引用将无法删除，请改为下架。`,
+      `确定删除课程「${course.name}」吗？删除后不可恢复；若已被学员学习或被学习路线引用将无法删除。`,
       '删除课程',
       { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
     )
@@ -309,6 +280,39 @@ async function handleDelete(course: CourseItem): Promise<void> {
     // 错误提示已由请求拦截器统一处理
   }
 }
+
+// ---------------- 批量删除 ----------------
+const selectedRows = ref<CourseItem[]>([])
+const batchResultVisible = ref(false)
+const batchResult = ref<BatchDeleteResult | null>(null)
+
+function handleSelectionChange(rows: CourseItem[]): void {
+  selectedRows.value = rows
+}
+
+async function handleBatchDelete(): Promise<void> {
+  if (selectedRows.value.length === 0) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${selectedRows.value.length} 门课程吗？删除后不可恢复；存在学员学习记录、最近学习记录或被学习路线引用的课程将被跳过。`,
+      '批量删除课程',
+      { confirmButtonText: '批量删除', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    const result = await batchDeleteCourses(selectedRows.value.map((item) => item.id))
+    selectedRows.value = []
+    batchResult.value = result
+    batchResultVisible.value = true
+    await loadCourses()
+  } catch {
+    // 错误提示已由请求拦截器统一处理
+  }
+}
 </script>
 
 <template>
@@ -316,7 +320,7 @@ async function handleDelete(course: CourseItem): Promise<void> {
     <div class="page-hd">
       <div>
         <h1>B 站课程库</h1>
-        <div class="sub">课程可归属多个学科，录入 B 站链接或 BV 号后由服务端解析规范化为 12 位 BV 号</div>
+        <div class="sub">课程可归属多个学科，录入或导入后即可直接使用；不再区分上下架，不合适可直接删除</div>
       </div>
       <div class="page-actions">
         <el-button v-perm="'course:add'" :icon="UploadFilled" @click="openImportDialog">批量导入</el-button>
@@ -345,14 +349,22 @@ async function handleDelete(course: CourseItem): Promise<void> {
         >
           <el-option v-for="subject in subjectOptions" :key="subject.id" :label="subject.name" :value="subject.id" />
         </el-select>
-        <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 130px" @change="handleSearch">
-          <el-option v-for="item in CONTENT_STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+        <el-button
+          v-perm="'course:delete'"
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="selectedRows.length === 0"
+          @click="handleBatchDelete"
+        >
+          批量删除{{ selectedRows.length > 0 ? `（${selectedRows.length}）` : '' }}
+        </el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" row-key="id" empty-text="暂无数据">
+      <el-table v-loading="loading" :data="list" row-key="id" empty-text="暂无数据" @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="44" />
         <el-table-column label="课程名称" min-width="260">
           <template #default="{ row }">
             <div class="course-cell">
@@ -398,26 +410,16 @@ async function handleDelete(course: CourseItem): Promise<void> {
           </template>
         </el-table-column>
         <el-table-column prop="sortOrder" label="排序号" width="80" align="center" />
-        <el-table-column label="状态" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 'on' ? 'success' : 'info'" effect="light" size="small">
-              {{ row.status === 'on' ? '上架' : '下架' }}
-            </el-tag>
-          </template>
-        </el-table-column>
         <el-table-column label="更新时间" width="165">
           <template #default="{ row }">
             <span class="muted-text">{{ formatDateTime(row.updatedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button v-perm="'course:edit'" link type="primary" size="small" @click="openEditDialog(row)">
                 编辑
-              </el-button>
-              <el-button v-perm="'course:toggle'" link type="primary" size="small" @click="handleToggleStatus(row)">
-                {{ row.status === 'on' ? '下架' : '上架' }}
               </el-button>
               <el-button v-perm="'course:delete'" link type="danger" size="small" @click="handleDelete(row)">
                 删除
@@ -493,20 +495,10 @@ async function handleDelete(course: CourseItem): Promise<void> {
             show-word-limit
           />
         </el-form-item>
-        <div class="form-row">
-          <el-form-item label="排序号" prop="sortOrder" class="form-col">
-            <el-input-number v-model="form.sortOrder" :min="1" :max="999" :step="1" style="width: 100%" />
-            <div class="form-hint">全局展示顺序，数值越小越靠前</div>
-          </el-form-item>
-          <el-form-item label="状态" prop="status" class="form-col">
-            <el-radio-group v-model="form.status">
-              <el-radio v-for="item in CONTENT_STATUS_OPTIONS" :key="item.value" :value="item.value">
-                {{ item.label }}
-              </el-radio>
-            </el-radio-group>
-            <div class="form-hint">新建默认下架</div>
-          </el-form-item>
-        </div>
+        <el-form-item label="排序号" prop="sortOrder">
+          <el-input-number v-model="form.sortOrder" :min="1" :max="999" :step="1" style="width: 200px" />
+          <div class="form-hint">全局展示顺序，数值越小越靠前</div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -567,6 +559,8 @@ async function handleDelete(course: CourseItem): Promise<void> {
         </el-button>
       </template>
     </el-dialog>
+
+    <BatchDeleteResultDialog v-model="batchResultVisible" :result="batchResult" title="批量删除课程结果" />
   </div>
 </template>
 

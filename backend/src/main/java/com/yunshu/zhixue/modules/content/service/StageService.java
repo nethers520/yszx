@@ -156,6 +156,27 @@ public class StageService {
                 subject == null ? null : subject.getName());
     }
 
+    /** 获取全部阶段简要信息（含所属学科名称，题库批量导入等按名称匹配场景使用） */
+    public List<StageBriefVO> listAllBriefs() {
+        List<Stage> stages = stageMapper.selectList(Wrappers.<Stage>query()
+                .orderByAsc("subject_id").orderByAsc("sort_order").orderByAsc("id"));
+        if (stages.isEmpty()) {
+            return List.of();
+        }
+        List<Long> subjectIds = stages.stream().map(Stage::getSubjectId).filter(id -> id != null)
+                .distinct().toList();
+        Map<Long, String> subjectNames = new HashMap<>();
+        if (!subjectIds.isEmpty()) {
+            for (Subject subject : subjectMapper.selectBatchIds(subjectIds)) {
+                subjectNames.put(subject.getId(), subject.getName());
+            }
+        }
+        return stages.stream()
+                .map(stage -> new StageBriefVO(stage.getId(), stage.getSubjectId(), stage.getName(),
+                        subjectNames.get(stage.getSubjectId())))
+                .toList();
+    }
+
     // ---------------- 私有辅助 ----------------
 
     private Subject requireSubject(Long subjectId) {

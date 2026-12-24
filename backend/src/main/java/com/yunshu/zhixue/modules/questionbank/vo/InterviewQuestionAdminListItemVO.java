@@ -18,8 +18,5 @@ public class InterviewQuestionAdminListItemVO {
 
     private String content;
 
-    /** 状态：on=上架，off=下架 */
-    private String status;
-
     private LocalDateTime updatedAt;
 }

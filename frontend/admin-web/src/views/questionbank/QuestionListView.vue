@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import {
+  ElMessage,
+  ElMessageBox,
+  type FormInstance,
+  type FormRules,
+  type UploadFile,
+  type UploadUserFile,
+} from 'element-plus'
+import { Delete, Plus, Refresh, Search, UploadFilled } from '@element-plus/icons-vue'
+import BatchDeleteResultDialog from '@/components/BatchDeleteResultDialog.vue'
 import MultiImageUploader from '@/components/MultiImageUploader.vue'
 import { usePagination } from '@/composables/usePagination'
 import { formatDateTime } from '@/utils/format'
-import { CONTENT_STATUS_OPTIONS, DIFFICULTY_OPTIONS, QUESTION_TYPE_OPTIONS } from '@/utils/dict'
-import { fetchSubjects, type ContentStatus, type SubjectItem } from '@/api/subject'
+import type { BatchDeleteResult } from '@/types/api'
+import { DIFFICULTY_OPTIONS, QUESTION_TYPE_OPTIONS } from '@/utils/dict'
+import { fetchSubjects, type SubjectItem } from '@/api/subject'
 import { fetchStages, type StageItem } from '@/api/stage'
 import {
+  batchDeleteQuestions,
   createQuestion,
   deleteQuestion,
   fetchQuestionDetail,
   fetchQuestions,
+  importQuestions,
   updateQuestion,
-  updateQuestionStatus,
   type DifficultyLevel,
+  type QuestionImportResult,
   type QuestionListItem,
   type QuestionSavePayload,
   type QuestionType,
@@ -54,7 +65,6 @@ const subjectFilter = ref('')
 const stageFilter = ref('')
 const typeFilter = ref<QuestionType | ''>('')
 const levelFilter = ref<DifficultyLevel | ''>('')
-const statusFilter = ref<ContentStatus | ''>('')
 const list = ref<QuestionListItem[]>([])
 const loading = ref(false)
 const { pagination, setTotal, resetPage } = usePagination(10)
@@ -99,7 +109,6 @@ async function loadQuestions(): Promise<void> {
       stageId: stageFilter.value || undefined,
       type: typeFilter.value || undefined,
       level: levelFilter.value || undefined,
-      status: statusFilter.value || undefined,
       page: pagination.page,
       size: pagination.size,
     })
@@ -130,7 +139,6 @@ function handleReset(): void {
   stageFilter.value = ''
   typeFilter.value = ''
   levelFilter.value = ''
-  statusFilter.value = ''
   filterStageOptions.value = []
   resetPage()
   void loadQuestions()
@@ -145,6 +153,62 @@ onMounted(() => {
   void loadSubjectOptions()
   void loadQuestions()
 })
+
+// ---------------- 批量导入 ----------------
+const importVisible = ref(false)
+const importSubmitting = ref(false)
+const importFile = ref<File | null>(null)
+const importFileList = ref<UploadUserFile[]>([])
+const importResult = ref<QuestionImportResult | null>(null)
+
+function resetImportState(): void {
+  importFile.value = null
+  importFileList.value = []
+  importResult.value = null
+}
+
+function openImportDialog(): void {
+  resetImportState()
+  importVisible.value = true
+}
+
+function handleImportFileChange(uploadFile: UploadFile): void {
+  importFile.value = uploadFile.raw ?? null
+  importResult.value = null
+}
+
+function handleImportFileRemove(): void {
+  importFile.value = null
+}
+
+async function submitImport(): Promise<void> {
+  if (importSubmitting.value) {
+    return
+  }
+  if (!importFile.value) {
+    ElMessage.warning('请先选择要导入的 Excel 文件')
+    return
+  }
+  importSubmitting.value = true
+  try {
+    const result = await importQuestions(importFile.value)
+    importResult.value = result
+    if (result.failCount === 0) {
+      ElMessage.success(`导入成功 ${result.successCount} 道题目`)
+    } else if (result.successCount > 0) {
+      ElMessage.warning(`导入完成：成功 ${result.successCount} 条，失败 ${result.failCount} 条`)
+    } else {
+      ElMessage.error(`导入失败：${result.failCount} 条均未导入，请查看失败明细`)
+    }
+    if (result.successCount > 0) {
+      await loadQuestions()
+    }
+  } catch {
+    // 错误提示已由请求拦截器统一处理
+  } finally {
+    importSubmitting.value = false
+  }
+}
 
 // ---------------- 新增 / 编辑弹窗 ----------------
 interface FormOption {
@@ -177,7 +241,6 @@ const form = reactive({
   referenceImages: [] as string[],
   pointsImages: [] as string[],
   sortOrder: 1,
-  status: 'off' as ContentStatus,
 })
 
 const isJudge = computed(() => form.type === 'judge')
@@ -200,7 +263,6 @@ const rules: FormRules = {
     { max: 10000, message: '解析长度不能超过 10000 个字符', trigger: 'blur' },
   ],
   sortOrder: [{ required: true, message: '请输入排序号', trigger: 'change' }],
-  status: [{ required: true, message: '请选择状态', trigger: 'change' }],
 }
 
 function defaultOptions(): FormOption[] {
@@ -228,7 +290,6 @@ function resetForm(): void {
   form.referenceImages = []
   form.pointsImages = []
   form.sortOrder = 1
-  form.status = 'off'
 }
 
 /** 用户切换题型时清空与题型相关的答案 / 选项 / 简答字段 */
@@ -311,7 +372,6 @@ async function openEditDialog(row: QuestionListItem): Promise<void> {
     form.stem = detail.stem
     form.analysis = detail.analysis
     form.sortOrder = detail.sortOrder
-    form.status = detail.status
     form.stemImages = [...(detail.assets.stem ?? [])]
     form.analysisImages = [...(detail.assets.analysis ?? [])]
     if (detail.type === 'judge') {
@@ -353,7 +413,6 @@ function buildPayload(): QuestionSavePayload | null {
     stem: form.stem.trim(),
     analysis: form.analysis.trim(),
     sortOrder: form.sortOrder,
-    status: form.status,
   }
   const assets: NonNullable<QuestionSavePayload['assets']> = {}
 
@@ -464,33 +523,11 @@ async function submitForm(): Promise<void> {
   }
 }
 
-// ---------------- 上下架 / 删除 ----------------
-async function handleToggleStatus(question: QuestionListItem): Promise<void> {
-  const nextStatus: ContentStatus = question.status === 'on' ? 'off' : 'on'
-  if (nextStatus === 'off') {
-    try {
-      await ElMessageBox.confirm(
-        '下架后该题目在学员端不可见、不可练习（历史作答与错题记录不受影响），确定下架吗？',
-        '下架题目',
-        { confirmButtonText: '下架', cancelButtonText: '取消', type: 'warning' },
-      )
-    } catch {
-      return
-    }
-  }
-  try {
-    await updateQuestionStatus(question.id, nextStatus)
-    ElMessage.success(nextStatus === 'on' ? '题目已上架' : '题目已下架')
-    await loadQuestions()
-  } catch {
-    // 错误提示已由请求拦截器统一处理
-  }
-}
-
+// ---------------- 删除 ----------------
 async function handleDelete(question: QuestionListItem): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确定删除题目「${question.stem.slice(0, 30)}${question.stem.length > 30 ? '…' : ''}」吗？删除后不可恢复；若已有学员作答或错题记录将无法删除，请改为下架。`,
+      `确定删除题目「${question.stem.slice(0, 30)}${question.stem.length > 30 ? '…' : ''}」吗？删除后不可恢复；若已有学员作答或错题记录将无法删除。`,
       '删除题目',
       { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
     )
@@ -505,6 +542,39 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
     // 错误提示已由请求拦截器统一处理
   }
 }
+
+// ---------------- 批量删除 ----------------
+const selectedRows = ref<QuestionListItem[]>([])
+const batchResultVisible = ref(false)
+const batchResult = ref<BatchDeleteResult | null>(null)
+
+function handleSelectionChange(rows: QuestionListItem[]): void {
+  selectedRows.value = rows
+}
+
+async function handleBatchDelete(): Promise<void> {
+  if (selectedRows.value.length === 0) {
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${selectedRows.value.length} 道题目吗？删除后不可恢复；已有学员作答或错题记录的题目将被跳过。`,
+      '批量删除题目',
+      { confirmButtonText: '批量删除', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    const result = await batchDeleteQuestions(selectedRows.value.map((item) => item.id))
+    selectedRows.value = []
+    batchResult.value = result
+    batchResultVisible.value = true
+    await loadQuestions()
+  } catch {
+    // 错误提示已由请求拦截器统一处理
+  }
+}
 </script>
 
 <template>
@@ -512,9 +582,12 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
     <div class="page-hd">
       <div>
         <h1>刷题题库</h1>
-        <div class="sub">题目归属于阶段，按题型动态维护选项、正确答案、参考答案、评分要点与配图</div>
+        <div class="sub">题目归属于阶段，按题型动态维护选项、正确答案、参考答案、评分要点与配图，支持 Excel 批量导入；导入或新增后即可直接使用</div>
       </div>
-      <el-button v-perm="'question:add'" type="primary" :icon="Plus" @click="openCreateDialog">新增题目</el-button>
+      <div class="page-actions">
+        <el-button v-perm="'question:add'" :icon="UploadFilled" @click="openImportDialog">批量导入</el-button>
+        <el-button v-perm="'question:add'" type="primary" :icon="Plus" @click="openCreateDialog">新增题目</el-button>
+      </div>
     </div>
 
     <div class="admin-card">
@@ -555,14 +628,22 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
         <el-select v-model="levelFilter" placeholder="全部难度" clearable style="width: 120px" @change="handleSearch">
           <el-option v-for="item in DIFFICULTY_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
-        <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 120px" @change="handleSearch">
-          <el-option v-for="item in CONTENT_STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
-        </el-select>
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+        <el-button
+          v-perm="'question:delete'"
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="selectedRows.length === 0"
+          @click="handleBatchDelete"
+        >
+          批量删除{{ selectedRows.length > 0 ? `（${selectedRows.length}）` : '' }}
+        </el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" row-key="id" empty-text="暂无数据">
+      <el-table v-loading="loading" :data="list" row-key="id" empty-text="暂无数据" @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="44" />
         <el-table-column label="题干" min-width="300">
           <template #default="{ row }">
             <div class="stem-text" :title="row.stem">{{ row.stem }}</div>
@@ -587,26 +668,16 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
           </template>
         </el-table-column>
         <el-table-column prop="sortOrder" label="排序号" width="80" align="center" />
-        <el-table-column label="状态" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 'on' ? 'success' : 'info'" effect="light" size="small">
-              {{ row.status === 'on' ? '上架' : '下架' }}
-            </el-tag>
-          </template>
-        </el-table-column>
         <el-table-column label="更新时间" width="165">
           <template #default="{ row }">
             <span class="muted-text">{{ formatDateTime(row.updatedAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button v-perm="'question:edit'" link type="primary" size="small" @click="openEditDialog(row)">
                 编辑
-              </el-button>
-              <el-button v-perm="'question:toggle'" link type="primary" size="small" @click="handleToggleStatus(row)">
-                {{ row.status === 'on' ? '下架' : '上架' }}
               </el-button>
               <el-button v-perm="'question:delete'" link type="danger" size="small" @click="handleDelete(row)">
                 删除
@@ -679,13 +750,6 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
           <el-form-item label="排序号" prop="sortOrder" class="form-col">
             <el-input-number v-model="form.sortOrder" :min="1" :max="999" :step="1" style="width: 100%" />
             <div class="form-hint">阶段内练习取题顺序，数值越小越靠前</div>
-          </el-form-item>
-          <el-form-item label="状态" prop="status" class="form-col">
-            <el-radio-group v-model="form.status">
-              <el-radio v-for="item in CONTENT_STATUS_OPTIONS" :key="item.value" :value="item.value">
-                {{ item.label }}
-              </el-radio>
-            </el-radio-group>
           </el-form-item>
         </div>
 
@@ -805,6 +869,62 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 批量导入题目 -->
+    <el-dialog
+      v-model="importVisible"
+      title="批量导入题目"
+      width="700px"
+      :close-on-click-modal="false"
+      @closed="resetImportState"
+    >
+      <el-alert type="info" :closable="false" show-icon class="import-tip">
+        <template #title>
+          Excel 首行为表头，需包含列：题干、学科、阶段、题型、难度、正确答案、解析；<br />
+          单选 / 多选需包含「选项A ~ 选项F」（从 A 开始连续填写，2～6 个，正确答案如 A,B,C）；判断题正确答案填 正确 / 错误（或 T / F）；<br />
+          简答题参考答案取「正确答案」列，评分要点与参考答案相同；难度：简单→基础，中等 / 困难→进阶；「标签」列忽略；<br />
+          学科或阶段不存在、题型与选项/答案不匹配的行会被跳过并列入失败明细。
+        </template>
+      </el-alert>
+      <el-upload
+        drag
+        action="#"
+        accept=".xlsx,.xls"
+        :auto-upload="false"
+        :limit="1"
+        v-model:file-list="importFileList"
+        :on-change="handleImportFileChange"
+        :on-remove="handleImportFileRemove"
+        :disabled="importSubmitting"
+      >
+        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+        <div class="el-upload__text">将 Excel 文件拖到此处，或 <em>点击选择文件</em></div>
+        <template #tip>
+          <div class="el-upload__tip">仅支持 .xlsx / .xls 格式，文件大小不超过 10MB，单次最多 1000 条</div>
+        </template>
+      </el-upload>
+
+      <div v-if="importResult" class="import-result">
+        <div class="import-summary">
+          共 {{ importResult.totalCount }} 条：
+          <span class="success-text">成功 {{ importResult.successCount }} 条</span>，
+          <span class="fail-text">失败 {{ importResult.failCount }} 条</span>
+        </div>
+        <el-table v-if="importResult.failures.length > 0" :data="importResult.failures" max-height="240" border>
+          <el-table-column prop="rowNumber" label="Excel 行号" width="100" align="center" />
+          <el-table-column prop="stem" label="题干" min-width="220" show-overflow-tooltip />
+          <el-table-column prop="reason" label="失败原因" min-width="220" show-overflow-tooltip />
+        </el-table>
+      </div>
+      <template #footer>
+        <el-button @click="importVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="importSubmitting" :disabled="!importFile" @click="submitImport">
+          开始导入
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <BatchDeleteResultDialog v-model="batchResultVisible" :result="batchResult" title="批量删除题目结果" />
   </div>
 </template>
 
@@ -821,6 +941,37 @@ async function handleDelete(question: QuestionListItem): Promise<void> {
   overflow: hidden;
   line-height: 1.5;
   color: var(--ink);
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.import-tip {
+  margin-bottom: 14px;
+}
+
+.import-result {
+  margin-top: 16px;
+}
+
+.import-summary {
+  margin-bottom: 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.success-text {
+  color: var(--el-color-success);
+  font-weight: 600;
+}
+
+.fail-text {
+  color: var(--el-color-danger);
+  font-weight: 600;
 }
 
 .form-row {

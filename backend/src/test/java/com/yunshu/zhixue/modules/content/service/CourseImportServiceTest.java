@@ -139,7 +139,7 @@ class CourseImportServiceTest {
         assertEquals("BV1bbbbbbbbb", inserted.getBvId());
         assertEquals("900分钟", inserted.getDuration());
         assertEquals(4, inserted.getSortOrder());
-        assertEquals("off", inserted.getStatus());
+        assertEquals("on", inserted.getStatus());
 
         ArgumentCaptor<CourseSubject> relationCaptor = ArgumentCaptor.forClass(CourseSubject.class);
         verify(courseSubjectMapper, times(2)).insert(relationCaptor.capture());

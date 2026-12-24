@@ -33,6 +33,4 @@ public class InterviewQuestionSaveRequest {
     @Size(max = 10000, message = "评分要点长度不能超过 10000 个字符")
     private String scoringPoints;
 
-    @Pattern(regexp = "^(on|off)$", message = "状态只能为 on 或 off")
-    private String status;
 }

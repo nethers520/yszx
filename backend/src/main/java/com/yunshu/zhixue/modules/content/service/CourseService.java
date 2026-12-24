@@ -70,7 +70,7 @@ public class CourseService {
         return loadItem(course);
     }
 
-    /** A26 新增课程（规范化 B 站 BV 号，状态默认 off） */
+    /** A26 新增课程（规范化 B 站 BV 号，创建后直接可用） */
     @Transactional
     public CourseAdminItemVO create(CourseSaveRequest request, Long operatorId, String clientIp) {
         List<Long> subjectIds = normalizeSubjectIds(request.getSubjectIds());
@@ -85,7 +85,7 @@ public class CourseService {
         course.setDuration(trimToNull(request.getDuration()));
         course.setDescription(trimToNull(request.getDescription()));
         course.setSortOrder(request.getSortOrder());
-        course.setStatus(StringUtils.hasText(request.getStatus()) ? request.getStatus() : ContentStatus.OFF.getCode());
+        course.setStatus(ContentStatus.ON.getCode());
         courseMapper.insert(course);
         insertCourseSubjects(course.getId(), subjectIds);
 
@@ -94,13 +94,10 @@ public class CourseService {
         return loadItem(requireCourse(course.getId()));
     }
 
-    /** A28 编辑课程（全量提交：status 必填） */
+    /** A28 编辑课程 */
     @Transactional
     public CourseAdminItemVO update(Long courseId, CourseSaveRequest request, Long operatorId, String clientIp) {
         Course course = requireCourse(courseId);
-        if (!StringUtils.hasText(request.getStatus())) {
-            throw BizException.validation("status", "请选择状态");
-        }
         List<Long> subjectIds = normalizeSubjectIds(request.getSubjectIds());
         requireSubjects(subjectIds);
         String bvId = BilibiliLinkParser.parseBvId(request.getLink());
@@ -114,26 +111,13 @@ public class CourseService {
                 .set("up_name", trimToNull(request.getUpName()))
                 .set("duration", trimToNull(request.getDuration()))
                 .set("description", trimToNull(request.getDescription()))
-                .set("sort_order", request.getSortOrder())
-                .set("status", request.getStatus()));
+                .set("sort_order", request.getSortOrder()));
         courseSubjectMapper.delete(Wrappers.<CourseSubject>query().eq("course_id", courseId));
         insertCourseSubjects(courseId, subjectIds);
 
         adminOperationLogger.record(operatorId, OperationModule.COURSE, OperationAction.UPDATE,
                 target(name), clientIp);
         return loadItem(requireCourse(courseId));
-    }
-
-    /** A29 课程上架 / 下架（置为相同状态视为幂等成功，不重复记日志） */
-    public ContentStatusVO updateStatus(Long courseId, String status, Long operatorId, String clientIp) {
-        Course course = requireCourse(courseId);
-        if (!status.equals(course.getStatus())) {
-            courseMapper.update(null, Wrappers.<Course>update().eq("id", courseId).set("status", status));
-            OperationAction action = ContentStatus.ON.getCode().equals(status)
-                    ? OperationAction.ONLINE : OperationAction.OFFLINE;
-            adminOperationLogger.record(operatorId, OperationModule.COURSE, action, target(course.getName()), clientIp);
-        }
-        return new ContentStatusVO(courseId, status);
     }
 
     /** A30 删除课程（存在完成记录、最近学习记录或学习路线引用时拒绝） */
@@ -149,6 +133,53 @@ public class CourseService {
         adminOperationLogger.record(operatorId, OperationModule.COURSE, OperationAction.DELETE,
                 target(course.getName()), clientIp);
         return new DeletedVO(true);
+    }
+
+    /** A71 批量删除课程：可删除的直接删除，被引用的跳过并返回原因 */
+    @Transactional
+    public com.yunshu.zhixue.common.vo.BatchDeleteResultVO batchDelete(java.util.List<Long> ids,
+                                                                      Long operatorId, String clientIp) {
+        java.util.LinkedHashSet<Long> distinctIds = new java.util.LinkedHashSet<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null) {
+                    distinctIds.add(id);
+                }
+            }
+        }
+        int deletedCount = 0;
+        java.util.List<com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO> skipped = new java.util.ArrayList<>();
+        for (Long courseId : distinctIds) {
+            Course course = courseMapper.selectById(courseId);
+            if (course == null) {
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(courseId, null, "课程不存在"));
+                continue;
+            }
+            CourseRefCheckVO refCheck = courseMapper.selectRefCheck(courseId);
+            if (refCheck.hasAnyReference()) {
+                java.util.List<String> reasons = new java.util.ArrayList<>();
+                if (refCheck.getCompletionCount() != null && refCheck.getCompletionCount() > 0) {
+                    reasons.add("存在学员完成记录");
+                }
+                if (refCheck.getRecentLearningCount() != null && refCheck.getRecentLearningCount() > 0) {
+                    reasons.add("存在最近学习记录");
+                }
+                if (refCheck.getRouteReferenceCount() != null && refCheck.getRouteReferenceCount() > 0) {
+                    reasons.add("被学习路线引用");
+                }
+                skipped.add(new com.yunshu.zhixue.common.vo.BatchDeleteSkippedVO(courseId, course.getName(),
+                        String.join("、", reasons) + "，不能删除"));
+                continue;
+            }
+            courseSubjectMapper.delete(Wrappers.<CourseSubject>query().eq("course_id", courseId));
+            courseMapper.deleteById(courseId);
+            deletedCount++;
+        }
+        if (deletedCount > 0) {
+            adminOperationLogger.record(operatorId, OperationModule.COURSE, OperationAction.DELETE,
+                    "课程（批量删除：成功 " + deletedCount + " 条，跳过 " + skipped.size() + " 条）", clientIp);
+        }
+        return new com.yunshu.zhixue.common.vo.BatchDeleteResultVO(deletedCount, skipped);
     }
 
     // ---------------- 私有辅助 ----------------
@@ -229,7 +260,6 @@ public class CourseService {
         vo.setDuration(course.getDuration());
         vo.setDescription(course.getDescription());
         vo.setSortOrder(course.getSortOrder());
-        vo.setStatus(course.getStatus());
         vo.setCreatedAt(course.getCreatedAt());
         vo.setUpdatedAt(course.getUpdatedAt());
         fillSubjects(List.of(vo));

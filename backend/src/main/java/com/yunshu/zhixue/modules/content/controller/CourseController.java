@@ -84,23 +84,23 @@ public class CourseController {
                 IpUtils.getClientIp(httpRequest)));
     }
 
-    /** A29 课程上架 / 下架 */
-    @Operation(summary = "课程上架/下架")
-    @PreAuthorize("hasAuthority('course:toggle')")
-    @PatchMapping("/{courseId}/status")
-    public ApiResponse<ContentStatusVO> updateStatus(@PathVariable Long courseId,
-                                                     @Valid @RequestBody ContentStatusRequest request,
-                                                     HttpServletRequest httpRequest) {
-        return ApiResponse.ok(courseService.updateStatus(courseId, request.getStatus(),
-                SecurityUtils.currentAdminId(), IpUtils.getClientIp(httpRequest)));
-    }
-
     /** A30 删除课程 */
     @Operation(summary = "删除课程")
     @PreAuthorize("hasAuthority('course:delete')")
     @DeleteMapping("/{courseId}")
     public ApiResponse<DeletedVO> delete(@PathVariable Long courseId, HttpServletRequest httpRequest) {
         return ApiResponse.ok(courseService.delete(courseId, SecurityUtils.currentAdminId(),
+                IpUtils.getClientIp(httpRequest)));
+    }
+
+    /** A71 批量删除课程 */
+    @Operation(summary = "批量删除课程")
+    @PreAuthorize("hasAuthority('course:delete')")
+    @DeleteMapping("/batch")
+    public ApiResponse<com.yunshu.zhixue.common.vo.BatchDeleteResultVO> batchDelete(
+            @Valid @RequestBody com.yunshu.zhixue.common.dto.BatchDeleteRequest request,
+            HttpServletRequest httpRequest) {
+        return ApiResponse.ok(courseService.batchDelete(request.getIds(), SecurityUtils.currentAdminId(),
                 IpUtils.getClientIp(httpRequest)));
     }
 

@@ -1,6 +1,6 @@
 import { request } from '@/utils/request'
 import type { PageResult } from '@/types/api'
-import type { ContentStatus } from '@/api/subject'
+import type { BatchDeleteResult } from '@/types/api'
 
 /** 课程所属学科简要信息 */
 export interface CourseSubjectRef {
@@ -21,7 +21,6 @@ export interface CourseItem {
   duration: string | null
   description: string | null
   sortOrder: number
-  status: ContentStatus
   createdAt: string
   updatedAt: string
 }
@@ -29,7 +28,6 @@ export interface CourseItem {
 export interface CourseQuery {
   keyword?: string
   subjectId?: string
-  status?: ContentStatus | ''
   page: number
   size: number
 }
@@ -45,8 +43,6 @@ export interface CourseSavePayload {
   duration?: string | null
   description?: string | null
   sortOrder: number
-  /** 新增可选（默认 off）；编辑必填 */
-  status?: ContentStatus
 }
 
 /** 批量导入失败明细 */
@@ -84,18 +80,6 @@ export function updateCourse(courseId: string, data: CourseSavePayload): Promise
   return request<CourseItem>({ url: `/admin/courses/${courseId}`, method: 'put', data })
 }
 
-/** A29 课程上架 / 下架 */
-export function updateCourseStatus(
-  courseId: string,
-  status: ContentStatus,
-): Promise<{ id: string; status: ContentStatus }> {
-  return request<{ id: string; status: ContentStatus }>({
-    url: `/admin/courses/${courseId}/status`,
-    method: 'patch',
-    data: { status },
-  })
-}
-
 /** A30 删除课程 */
 export function deleteCourse(courseId: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>({ url: `/admin/courses/${courseId}`, method: 'delete' })
@@ -111,4 +95,9 @@ export function importCourses(file: File): Promise<CourseImportResult> {
     data: formData,
     timeout: 120000,
   })
+}
+
+/** A71 批量删除课程 */
+export function batchDeleteCourses(ids: string[]): Promise<BatchDeleteResult> {
+  return request<BatchDeleteResult>({ url: '/admin/courses/batch', method: 'delete', data: { ids } })
 }

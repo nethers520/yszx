@@ -8,9 +8,11 @@ import com.yunshu.zhixue.common.util.IpUtils;
 import com.yunshu.zhixue.common.vo.ContentStatusVO;
 import com.yunshu.zhixue.modules.questionbank.dto.QuestionQuery;
 import com.yunshu.zhixue.modules.questionbank.dto.QuestionSaveRequest;
+import com.yunshu.zhixue.modules.questionbank.service.QuestionImportService;
 import com.yunshu.zhixue.modules.questionbank.service.QuestionService;
 import com.yunshu.zhixue.modules.questionbank.vo.QuestionAdminDetailVO;
 import com.yunshu.zhixue.modules.questionbank.vo.QuestionAdminListItemVO;
+import com.yunshu.zhixue.modules.questionbank.vo.QuestionImportResultVO;
 import com.yunshu.zhixue.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +20,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -28,10 +31,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
- * B6 刷题题库管理接口（A31～A36）。
+ * B6 刷题题库管理接口（A31～A36、A69）。
  */
 @Tag(name = "B6 刷题题库管理")
 @RestController
@@ -40,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class QuestionController {
 
     private final QuestionService questionService;
+    private final QuestionImportService questionImportService;
 
     /** A31 题目列表 */
     @Operation(summary = "题目列表")
@@ -79,23 +85,33 @@ public class QuestionController {
                 IpUtils.getClientIp(httpRequest)));
     }
 
-    /** A35 题目上架 / 下架 */
-    @Operation(summary = "题目上架/下架")
-    @PreAuthorize("hasAuthority('question:toggle')")
-    @PatchMapping("/{questionId}/status")
-    public ApiResponse<ContentStatusVO> updateStatus(@PathVariable Long questionId,
-                                                     @Valid @RequestBody ContentStatusRequest request,
-                                                     HttpServletRequest httpRequest) {
-        return ApiResponse.ok(questionService.updateStatus(questionId, request.getStatus(),
-                SecurityUtils.currentAdminId(), IpUtils.getClientIp(httpRequest)));
-    }
-
     /** A36 删除题目 */
     @Operation(summary = "删除题目")
     @PreAuthorize("hasAuthority('question:delete')")
     @DeleteMapping("/{questionId}")
     public ApiResponse<DeletedVO> delete(@PathVariable Long questionId, HttpServletRequest httpRequest) {
         return ApiResponse.ok(questionService.delete(questionId, SecurityUtils.currentAdminId(),
+                IpUtils.getClientIp(httpRequest)));
+    }
+
+    /** A72 批量删除题目 */
+    @Operation(summary = "批量删除题目")
+    @PreAuthorize("hasAuthority('question:delete')")
+    @DeleteMapping("/batch")
+    public ApiResponse<com.yunshu.zhixue.common.vo.BatchDeleteResultVO> batchDelete(
+            @Valid @RequestBody com.yunshu.zhixue.common.dto.BatchDeleteRequest request,
+            HttpServletRequest httpRequest) {
+        return ApiResponse.ok(questionService.batchDelete(request.getIds(), SecurityUtils.currentAdminId(),
+                IpUtils.getClientIp(httpRequest)));
+    }
+
+    /** A69 批量导入题目 */
+    @Operation(summary = "批量导入题目")
+    @PreAuthorize("hasAuthority('question:add')")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<QuestionImportResultVO> importExcel(@RequestParam("file") MultipartFile file,
+                                                          HttpServletRequest httpRequest) {
+        return ApiResponse.ok(questionImportService.importExcel(file, SecurityUtils.currentAdminId(),
                 IpUtils.getClientIp(httpRequest)));
     }
 }

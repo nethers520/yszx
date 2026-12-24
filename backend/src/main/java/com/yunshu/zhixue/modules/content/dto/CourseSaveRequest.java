@@ -46,6 +46,4 @@ public class CourseSaveRequest {
     @Max(value = 999, message = "排序号最大为 999")
     private Integer sortOrder;
 
-    @Pattern(regexp = "^(on|off)$", message = "状态只能为 on 或 off")
-    private String status;
 }

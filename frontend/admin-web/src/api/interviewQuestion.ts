@@ -1,6 +1,6 @@
 import { request } from '@/utils/request'
 import type { PageResult } from '@/types/api'
-import type { ContentStatus } from '@/api/subject'
+import type { BatchDeleteResult } from '@/types/api'
 
 /** 面试题列表项（对齐接口 InterviewQuestionAdminListItem） */
 export interface InterviewQuestionListItem {
@@ -8,7 +8,6 @@ export interface InterviewQuestionListItem {
   subjectId: string
   subjectName: string
   content: string
-  status: ContentStatus
   updatedAt: string
 }
 
@@ -21,7 +20,6 @@ export interface InterviewQuestionDetail {
   images: string[]
   referencePoints: string
   scoringPoints: string
-  status: ContentStatus
   createdAt: string
   updatedAt: string
 }
@@ -29,7 +27,6 @@ export interface InterviewQuestionDetail {
 export interface InterviewQuestionQuery {
   keyword?: string
   subjectId?: string
-  status?: ContentStatus | ''
   page: number
   size: number
 }
@@ -40,8 +37,6 @@ export interface InterviewQuestionSavePayload {
   images?: string[]
   referencePoints: string
   scoringPoints: string
-  /** 新增可选（默认 off）；编辑必填 */
-  status?: ContentStatus
 }
 
 /** A37 面试题列表 */
@@ -69,19 +64,39 @@ export function updateInterviewQuestion(
   return request<InterviewQuestionDetail>({ url: `/admin/interview-questions/${questionId}`, method: 'put', data })
 }
 
-/** A41 面试题上架 / 下架 */
-export function updateInterviewQuestionStatus(
-  questionId: string,
-  status: ContentStatus,
-): Promise<{ id: string; status: ContentStatus }> {
-  return request<{ id: string; status: ContentStatus }>({
-    url: `/admin/interview-questions/${questionId}/status`,
-    method: 'patch',
-    data: { status },
-  })
-}
-
 /** A42 删除面试题 */
 export function deleteInterviewQuestion(questionId: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>({ url: `/admin/interview-questions/${questionId}`, method: 'delete' })
+}
+
+/** 面试题批量导入失败明细 */
+export interface InterviewQuestionImportFailure {
+  rowNumber: number
+  content: string
+  reason: string
+}
+
+/** A70 面试题批量导入结果 */
+export interface InterviewQuestionImportResult {
+  totalCount: number
+  successCount: number
+  failCount: number
+  failures: InterviewQuestionImportFailure[]
+}
+
+/** A70 批量导入面试题（Excel 文件） */
+export function importInterviewQuestions(file: File): Promise<InterviewQuestionImportResult> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<InterviewQuestionImportResult>({
+    url: '/admin/interview-questions/import',
+    method: 'post',
+    data: formData,
+    timeout: 120000,
+  })
+}
+
+/** A73 批量删除面试题 */
+export function batchDeleteInterviewQuestions(ids: string[]): Promise<BatchDeleteResult> {
+  return request<BatchDeleteResult>({ url: '/admin/interview-questions/batch', method: 'delete', data: { ids } })
 }

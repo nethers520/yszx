@@ -1,6 +1,6 @@
 import { request } from '@/utils/request'
 import type { PageResult } from '@/types/api'
-import type { ContentStatus } from '@/api/subject'
+import type { BatchDeleteResult } from '@/types/api'
 
 /** 刷题题型 */
 export type QuestionType = 'judge' | 'single' | 'multi' | 'short'
@@ -19,7 +19,6 @@ export interface QuestionListItem {
   level: DifficultyLevel
   stem: string
   sortOrder: number
-  status: ContentStatus
   updatedAt: string
 }
 
@@ -56,7 +55,6 @@ export interface QuestionDetail {
   options: QuestionOptionItem[]
   correctOptionKeys: string[]
   sortOrder: number
-  status: ContentStatus
   createdAt: string
   updatedAt: string
 }
@@ -67,7 +65,6 @@ export interface QuestionQuery {
   stageId?: string
   type?: QuestionType | ''
   level?: DifficultyLevel | ''
-  status?: ContentStatus | ''
   page: number
   size: number
 }
@@ -90,8 +87,6 @@ export interface QuestionSavePayload {
     options?: Record<string, string[]>
   }
   sortOrder: number
-  /** 新增可选（默认 off）；编辑必填 */
-  status?: ContentStatus
 }
 
 /** A31 题目列表 */
@@ -114,19 +109,39 @@ export function updateQuestion(questionId: string, data: QuestionSavePayload): P
   return request<QuestionDetail>({ url: `/admin/questions/${questionId}`, method: 'put', data })
 }
 
-/** A35 题目上架 / 下架 */
-export function updateQuestionStatus(
-  questionId: string,
-  status: ContentStatus,
-): Promise<{ id: string; status: ContentStatus }> {
-  return request<{ id: string; status: ContentStatus }>({
-    url: `/admin/questions/${questionId}/status`,
-    method: 'patch',
-    data: { status },
-  })
+/** 题目批量导入失败明细 */
+export interface QuestionImportFailure {
+  rowNumber: number
+  stem: string
+  reason: string
+}
+
+/** A69 题目批量导入结果 */
+export interface QuestionImportResult {
+  totalCount: number
+  successCount: number
+  failCount: number
+  failures: QuestionImportFailure[]
 }
 
 /** A36 删除题目 */
 export function deleteQuestion(questionId: string): Promise<{ deleted: boolean }> {
   return request<{ deleted: boolean }>({ url: `/admin/questions/${questionId}`, method: 'delete' })
+}
+
+/** A69 批量导入题目（Excel 文件） */
+export function importQuestions(file: File): Promise<QuestionImportResult> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request<QuestionImportResult>({
+    url: '/admin/questions/import',
+    method: 'post',
+    data: formData,
+    timeout: 120000,
+  })
+}
+
+/** A72 批量删除题目 */
+export function batchDeleteQuestions(ids: string[]): Promise<BatchDeleteResult> {
+  return request<BatchDeleteResult>({ url: '/admin/questions/batch', method: 'delete', data: { ids } })
 }
